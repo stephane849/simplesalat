@@ -103,7 +103,7 @@ function ScreenSettings({ prefs, setPrefs, go, loc, locLabel, locSource, gpsStat
 
         <div className="row" style={{borderBottom:'1px solid var(--line)'}}>
           <div className="body"><div className="label">About Salāt</div><div className="sub">For MuditaOS K</div></div>
-          <span className="trail"><span className="val">v1.0</span></span>
+          <span className="trail"><span className="val">{'v' + (window.SALAT_VERSION || 'dev')}</span></span>
         </div>
       </div>
     </div>

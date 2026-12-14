@@ -75,6 +75,70 @@ jobs:
       - name: Add Capacitor Android platform
         run: npx cap add android
 
+      # Every build gets its own version, so Android can update in place and
+      # people can see in Settings which build they run.
+      - name: Set version number
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          python3 - <<'EOF'
+          import os, re
+          n = int(os.environ['BUILD_NUMBER'])
+          name = '1.1.%d' % n
+          path = 'android/app/build.gradle'
+          with open(path) as f:
+              g = f.read()
+          g, a = re.subn(r'versionCode\s+\d+', 'versionCode %d' % n, g)
+          g, b = re.subn(r'versionName\s+"[^"]*"', 'versionName "%s"' % name, g)
+          if a != 1 or b != 1:
+              raise SystemExit('Could not find versionCode/versionName in build.gradle')
+          with open(path, 'w') as f:
+              f.write(g)
+          with open('www/version.js', 'w') as f:
+              f.write("window.SALAT_VERSION = '%s';\n" % name)
+          print('Version set to', name, '(code', n, ')')
+          EOF
+
+      # Sign every release with the same key, kept in repository secrets.
+      # Before this, each build was signed with a throwaway debug key, so a
+      # new APK could not be installed over an older one.
+      - name: Configure release signing
+        env:
+          SALAT_KEYSTORE_BASE64: ${{ secrets.SALAT_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$SALAT_KEYSTORE_BASE64" ]; then
+            echo "::error::Repository secret SALAT_KEYSTORE_BASE64 is not set. See README, section Release signing."
+            exit 1
+          fi
+          echo "$SALAT_KEYSTORE_BASE64" | base64 -d > android/app/salat-release.jks
+          python3 - <<'EOF'
+          import re
+          path = 'android/app/build.gradle'
+          with open(path) as f:
+              g = f.read()
+          signing = '\n'.join([
+              '    signingConfigs {',
+              '        release {',
+              '            storeFile file("salat-release.jks")',
+              '            storePassword System.getenv("SALAT_KEYSTORE_PASSWORD")',
+              '            keyAlias System.getenv("SALAT_KEY_ALIAS")',
+              '            keyPassword System.getenv("SALAT_KEY_PASSWORD")',
+              '        }',
+              '    }',
+              '    lint {',
+              '        checkReleaseBuilds false',
+              '    }',
+              '    buildTypes {',
+          ])
+          g, a = re.subn(r'^    buildTypes \{', lambda m: signing, g, count=1, flags=re.M)
+          g, b = re.subn(r'(buildTypes \{\s*release \{)', r'\1\n            signingConfig signingConfigs.release', g, count=1)
+          if a != 1 or b != 1:
+              raise SystemExit('Could not add release signing to build.gradle')
+          with open(path, 'w') as f:
+              f.write(g)
+          print('Release signing configured')
+          EOF
+
       - name: Create SalatAudio native plugin
         run: |
           python3 - <<'EOF'
@@ -636,30 +700,34 @@ jobs:
         run: npx cap sync android
 
       # ── Gradle build ──────────────────────────────────────────────────────
-      - name: Build debug APK
+      - name: Build signed release APK
+        env:
+          SALAT_KEYSTORE_PASSWORD: ${{ secrets.SALAT_KEYSTORE_PASSWORD }}
+          SALAT_KEY_ALIAS: ${{ secrets.SALAT_KEY_ALIAS }}
+          SALAT_KEY_PASSWORD: ${{ secrets.SALAT_KEY_PASSWORD }}
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleRelease --no-daemon
 
       - name: Rename APK
         run: |
-          mv android/app/build/outputs/apk/debug/app-debug.apk \
-             android/app/build/outputs/apk/debug/salātapp.apk
+          mkdir -p dist
+          mv android/app/build/outputs/apk/release/app-release.apk dist/salātapp.apk
 
       # ── Artifacts & release ───────────────────────────────────────────────
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: salat-apk
-          path: android/app/build/outputs/apk/debug/salātapp.apk
+          path: dist/salātapp.apk
           retention-days: 90
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: "Salāt — Build ${{ github.run_number }}"
+          name: "Salāt 1.1.${{ github.run_number }}"
           body: |
             APK built from commit `${{ github.sha }}`.
 
@@ -675,5 +743,5 @@ jobs:
             - **Hijri calendar** with ±2 day offset for local moon-sighting
             - **Six calculation methods**: ISNA / MWL / Egyptian / Umm al-Qurā / Karachi / Moonsighting Committee
             - Standard / Ḥanafī Asr · 12h / 24h clock · GPS location
-          files: android/app/build/outputs/apk/debug/salātapp.apk
+          files: dist/salātapp.apk
           make_latest: true
