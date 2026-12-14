@@ -30,6 +30,8 @@ Designed for E-Ink — high-contrast, no animations, no unnecessary UI.
 2. On the Kompakt: *Settings → System → Unknown sources* → enable
 3. Open the APK in the file manager and tap Install
 
+**Updating from a build before 1.1:** builds before 1.1 were each signed with a different key, so a new APK won't install over them. Uninstall Salāt once, then install the latest APK. From 1.1 on, new builds install over the old one. The version you have is shown in *Settings → About Salāt*.
+
 ---
 
 ## Development
@@ -45,6 +47,28 @@ The app is plain React 18 (UMD, no bundler) wrapped by Capacitor 6. There is no 
 | `www/audio/` | Bundled adhan MP3s |
 | `www/index.html` | App entry point |
 | `.github/workflows/build-apk.yml` | Full CI pipeline |
+
+### Release signing
+
+Every release is signed with the same key so updates install in place. The key lives in four repository secrets (*Settings → Secrets and variables → Actions*):
+
+| Secret | Contents |
+|---|---|
+| `SALAT_KEYSTORE_BASE64` | The keystore file, base64-encoded |
+| `SALAT_KEYSTORE_PASSWORD` | The keystore password |
+| `SALAT_KEY_ALIAS` | The key alias |
+| `SALAT_KEY_PASSWORD` | The key password |
+
+To make a keystore once, on your own computer (keep the file and passwords somewhere safe, and never commit them):
+
+```
+keytool -genkeypair -v -keystore salat-release.jks -alias salat -keyalg RSA -keysize 2048 -validity 10000
+base64 -w0 salat-release.jks
+```
+
+Paste the base64 output into `SALAT_KEYSTORE_BASE64`. If you lose the key, future builds can't update existing installs.
+
+The build fails with a clear error if `SALAT_KEYSTORE_BASE64` is not set. Each build's version is `1.1.<run number>`, set in CI.
 
 ### Custom native plugins
 
